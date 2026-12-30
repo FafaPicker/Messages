@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="rule_sync_secrets.xml" />
+    <exclude domain="database" path="conversations.db" />
+    <exclude domain="database" path="conversations.db-wal" />
+    <exclude domain="database" path="conversations.db-shm" />
+</full-backup-content>

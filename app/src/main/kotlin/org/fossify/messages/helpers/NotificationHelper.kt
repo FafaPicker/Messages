@@ -23,6 +23,7 @@ import org.fossify.messages.activities.ThreadActivity
 import org.fossify.messages.extensions.config
 import org.fossify.messages.extensions.shortcutHelper
 import org.fossify.messages.messaging.isShortCodeWithLetters
+import org.fossify.messages.receivers.CopyOtpReceiver
 import org.fossify.messages.receivers.DeleteSmsReceiver
 import org.fossify.messages.receivers.DirectReplyReceiver
 import org.fossify.messages.receivers.MarkAsReadReceiver
@@ -36,6 +37,7 @@ class NotificationHelper(private val context: Context) {
         .build()
 
     @SuppressLint("NewApi")
+    @Suppress("LongMethod", "CyclomaticComplexMethod")
     fun showMessageNotification(
         messageId: Long,
         isMms: Boolean,
@@ -44,7 +46,8 @@ class NotificationHelper(private val context: Context) {
         threadId: Long,
         bitmap: Bitmap?,
         sender: String?,
-        alertOnlyOnce: Boolean = false
+        alertOnlyOnce: Boolean = false,
+        otpCode: String? = null
     ) {
         val hasCustomNotifications =
             context.config.customNotifications.contains(threadId.toString())
@@ -93,7 +96,7 @@ class NotificationHelper(private val context: Context) {
 
         var replyAction: NotificationCompat.Action? = null
         val isNoReplySms = isShortCodeWithLetters(address)
-        if (!isNoReplySms) {
+        if (!isNoReplySms && otpCode == null) {
             val replyLabel = context.getString(R.string.reply)
             val remoteInput = RemoteInput.Builder(REPLY)
                 .setLabel(replyLabel)
@@ -153,7 +156,9 @@ class NotificationHelper(private val context: Context) {
             setSound(soundUri, AudioManager.STREAM_NOTIFICATION)
         }
 
-        if (replyAction != null && context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
+        if (otpCode != null) {
+            addCopyOtpAction(builder, messageId, threadId, otpCode)
+        } else if (replyAction != null && context.config.lockScreenVisibilitySetting == LOCK_SCREEN_SENDER_MESSAGE) {
             builder.addAction(replyAction)
         }
 
@@ -227,6 +232,32 @@ class NotificationHelper(private val context: Context) {
             .setChannelId(notificationChannelId)
 
         notificationManager.notify(notificationId, builder.build())
+    }
+
+    private fun addCopyOtpAction(
+        builder: NotificationCompat.Builder,
+        messageId: Long,
+        threadId: Long,
+        otpCode: String
+    ) {
+        val copyOtpIntent = Intent(context, CopyOtpReceiver::class.java).apply {
+            action = ACTION_COPY_OTP
+            putExtra(THREAD_ID, threadId)
+            putExtra(MESSAGE_ID, messageId)
+            putExtra(EXTRA_OTP_CODE, otpCode)
+        }
+        val copyOtpPendingIntent = PendingIntent.getBroadcast(
+            context,
+            messageId.hashCode(),
+            copyOtpIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        // Keep Copy OTP as the first action so it stays visible on heads-up pop-up banners.
+        builder.addAction(
+            org.fossify.commons.R.drawable.ic_copy_vector,
+            context.getString(R.string.copy_otp_code, otpCode),
+            copyOtpPendingIntent
+        )
     }
 
     private fun createChannel(id: String, name: String) {

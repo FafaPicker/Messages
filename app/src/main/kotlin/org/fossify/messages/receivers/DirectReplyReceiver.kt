@@ -26,50 +26,60 @@ class DirectReplyReceiver : BroadcastReceiver() {
         body = context.removeDiacriticsIfNeeded(body)
 
         if (address != null) {
+            val appContext = context.applicationContext
             var subscriptionId: Int? = null
-            val availableSIMs = context.subscriptionManagerCompat().activeSubscriptionInfoList
+            val availableSIMs = appContext.subscriptionManagerCompat().activeSubscriptionInfoList
             if ((availableSIMs?.size ?: 0) > 1) {
-                val currentSIMCardIndex = context.config.getUseSIMIdAtNumber(address)
-                val wantedId = availableSIMs?.getOrNull(currentSIMCardIndex)
-                if (wantedId != null) {
-                    subscriptionId = wantedId.subscriptionId
+                val preferredSubId = appContext.config.getUseSIMIdAtNumber(address)
+                val wantedSim = if (preferredSubId > 0) {
+                    availableSIMs?.firstOrNull { it.subscriptionId == preferredSubId }
+                } else {
+                    null
+                }
+                if (wantedSim != null) {
+                    subscriptionId = wantedSim.subscriptionId
                 }
             }
 
+            val pending = goAsync()
             ensureBackgroundThread {
-                var messageId = 0L
                 try {
-                    context.sendMessageCompat(body, listOf(address), subscriptionId, emptyList())
-                    val message = context.getMessages(
-                        threadId = threadId, includeScheduledMessages = false, limit = 1
-                    ).lastOrNull()
-                    if (message != null) {
-                        context.messagesDB.insertOrUpdate(message)
-                        messageId = message.id
+                    var messageId = 0L
+                    try {
+                        appContext.sendMessageCompat(body, listOf(address), subscriptionId, emptyList())
+                        val message = appContext.getMessages(
+                            threadId = threadId, includeScheduledMessages = false, limit = 1
+                        ).lastOrNull()
+                        if (message != null) {
+                            appContext.messagesDB.insertOrUpdate(message)
+                            messageId = message.id
 
-                        context.updateLastConversationMessage(threadId)
+                            appContext.updateLastConversationMessage(threadId)
+                        }
+                    } catch (e: Exception) {
+                        appContext.showErrorToast(e)
                     }
-                } catch (e: Exception) {
-                    context.showErrorToast(e)
-                }
 
-                val photoUri = SimpleContactsHelper(context).getPhotoUriFromPhoneNumber(address)
-                val bitmap = context.getNotificationBitmap(photoUri)
-                Handler(Looper.getMainLooper()).post {
-                    context.notificationHelper.showMessageNotification(
-                        messageId = messageId,
-                        isMms = false,
-                        address = address,
-                        body = body,
-                        threadId = threadId,
-                        bitmap = bitmap,
-                        sender = null,
-                        alertOnlyOnce = true
-                    )
-                }
+                    val photoUri = SimpleContactsHelper(appContext).getPhotoUriFromPhoneNumber(address)
+                    val bitmap = appContext.getNotificationBitmap(photoUri)
+                    Handler(Looper.getMainLooper()).post {
+                        appContext.notificationHelper.showMessageNotification(
+                            messageId = messageId,
+                            isMms = false,
+                            address = address,
+                            body = body,
+                            threadId = threadId,
+                            bitmap = bitmap,
+                            sender = null,
+                            alertOnlyOnce = true
+                        )
+                    }
 
-                context.markThreadMessagesRead(threadId)
-                context.conversationsDB.markRead(threadId)
+                    appContext.markThreadMessagesRead(threadId)
+                    appContext.conversationsDB.markRead(threadId)
+                } finally {
+                    pending.finish()
+                }
             }
         }
     }

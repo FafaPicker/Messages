@@ -37,6 +37,7 @@ android {
         targetSdk = project.libs.versions.app.build.targetSDK.get().toInt()
         versionName = project.property("VERSION_NAME").toString()
         versionCode = project.property("VERSION_CODE").toString().toInt()
+        manifestPlaceholders["appIconAliasPrefix"] = project.property("APP_ID").toString()
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
@@ -115,7 +116,7 @@ android {
         )
     }
 
-    namespace = project.property("APP_ID").toString()
+    namespace = "org.fossify.messages"
 
     lint {
         checkReleaseBuilds = false
@@ -152,5 +153,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.bundles.room)
     ksp(libs.androidx.room.compiler)
+    testImplementation(libs.junit)
     detektPlugins(libs.compose.detekt)
 }

@@ -4,28 +4,35 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
-import org.fossify.commons.extensions.baseConfig
 import org.fossify.commons.extensions.getMyContactsCursor
-import org.fossify.commons.extensions.isNumberBlocked
-import org.fossify.commons.helpers.ContactLookupResult
 import org.fossify.commons.helpers.SimpleContactsHelper
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.models.PhoneNumber
 import org.fossify.commons.models.SimpleContact
+import org.fossify.messages.extensions.classifiedDB
+import org.fossify.messages.extensions.config
+import org.fossify.messages.extensions.ensureThreadMessagesCached
 import org.fossify.messages.extensions.getConversations
 import org.fossify.messages.extensions.getNameFromAddress
 import org.fossify.messages.extensions.getNotificationBitmap
 import org.fossify.messages.extensions.getThreadId
 import org.fossify.messages.extensions.insertNewSMS
 import org.fossify.messages.extensions.insertOrUpdateConversation
+import org.fossify.messages.extensions.markMessageRead
 import org.fossify.messages.extensions.messagesDB
 import org.fossify.messages.extensions.shouldUnarchive
 import org.fossify.messages.extensions.showReceivedMessageNotification
 import org.fossify.messages.extensions.updateConversationArchivedStatus
-import org.fossify.messages.helpers.ReceiverUtils.isMessageFilteredOut
+import org.fossify.messages.filtering.IncomingFilterDecision
+import org.fossify.messages.filtering.MessageCategory
+import org.fossify.messages.filtering.OtpClipboardHelper
+import org.fossify.messages.filtering.OtpLifecycleManager
+import org.fossify.messages.filtering.SpamFilterService
 import org.fossify.messages.helpers.refreshConversations
 import org.fossify.messages.helpers.refreshMessages
+import org.fossify.messages.models.ClassifiedMessage
 import org.fossify.messages.models.Message
+import org.fossify.messages.models.PendingOtpMessage
 
 class SmsReceiver : BroadcastReceiver() {
 
@@ -45,18 +52,16 @@ class SmsReceiver : BroadcastReceiver() {
                 val status = parts.last().status
                 val body = buildString { parts.forEach { append(it.messageBody.orEmpty()) } }
 
-                if (isMessageFilteredOut(appContext, body)) return@ensureBackgroundThread
-                if (appContext.isNumberBlocked(address)) return@ensureBackgroundThread
-                if (appContext.baseConfig.blockUnknownNumbers) {
-                    val privateCursor =
-                        appContext.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true)
-                    val result = SimpleContactsHelper(appContext).existsSync(address, privateCursor)
-                    if (result == ContactLookupResult.NotFound) return@ensureBackgroundThread
-                }
-
                 val date = System.currentTimeMillis()
                 val threadId = appContext.getThreadId(address)
                 val subscriptionId = intent.getIntExtra("subscription", -1)
+
+                val decision = SpamFilterService.evaluateIncoming(
+                    context = appContext,
+                    address = address,
+                    body = body,
+                    threadId = threadId
+                )
 
                 handleMessageSync(
                     context = appContext,
@@ -64,10 +69,13 @@ class SmsReceiver : BroadcastReceiver() {
                     subject = subject,
                     body = body,
                     date = date,
+                    read = if (decision is IncomingFilterDecision.Spam) 1 else 0,
                     threadId = threadId,
                     subscriptionId = subscriptionId,
-                    status = status
+                    status = status,
+                    decision = decision
                 )
+                OtpLifecycleManager.sweepIfNeeded(appContext)
             } finally {
                 pending.finish()
             }
@@ -84,10 +92,11 @@ class SmsReceiver : BroadcastReceiver() {
         threadId: Long,
         type: Int = Telephony.Sms.MESSAGE_TYPE_INBOX,
         subscriptionId: Int,
-        status: Int
+        status: Int,
+        decision: IncomingFilterDecision
     ) {
-        val photoUri = SimpleContactsHelper(context).getPhotoUriFromPhoneNumber(address)
-        val bitmap = context.getNotificationBitmap(photoUri)
+        val isSpam = decision is IncomingFilterDecision.Spam
+        val otpCode = (decision as? IncomingFilterDecision.Otp)?.code
 
         val newMessageId = context.insertNewSMS(
             address = address,
@@ -100,13 +109,19 @@ class SmsReceiver : BroadcastReceiver() {
             subscriptionId = subscriptionId
         )
 
-        context.getConversations(threadId).firstOrNull()?.let { conv ->
-            runCatching { context.insertOrUpdateConversation(conv) }
+        if (isSpam && newMessageId > 0L) {
+            context.markMessageRead(newMessageId, isMMS = false)
+            context.ensureThreadMessagesCached(threadId, includeBlocked = true)
+        } else {
+            context.getConversations(threadId = threadId, includeBlocked = true).firstOrNull()?.let { conv ->
+                runCatching { context.insertOrUpdateConversation(conv) }
+            }
         }
 
         val senderName = context.getMyContactsCursor(favoritesOnly = false, withPhoneNumbersOnly = true).use {
             context.getNameFromAddress(address, it)
         }
+        val photoUri = SimpleContactsHelper(context).getPhotoUriFromPhoneNumber(address)
 
         val participant = SimpleContact(
             rawId = 0,
@@ -125,7 +140,7 @@ class SmsReceiver : BroadcastReceiver() {
             status = status,
             participants = arrayListOf(participant),
             date = (date / 1000).toInt(),
-            read = false,
+            read = isSpam,
             threadId = threadId,
             isMMS = false,
             attachment = null,
@@ -137,10 +152,44 @@ class SmsReceiver : BroadcastReceiver() {
 
         context.messagesDB.insertOrUpdate(message)
 
+        if (decision is IncomingFilterDecision.Spam && newMessageId > 0L) {
+            context.classifiedDB.insertClassified(
+                ClassifiedMessage(
+                    id = newMessageId,
+                    threadId = threadId,
+                    category = MessageCategory.SPAM.value,
+                    reason = decision.reason,
+                    classifiedAt = date,
+                    expireAt = null,
+                    isMMS = false
+                )
+            )
+            refreshMessages()
+            refreshConversations()
+            return
+        }
+
+        if (otpCode != null && newMessageId > 0L) {
+            if (context.config.autoCopyOtp) {
+                OtpClipboardHelper.copyOtp(context, address, otpCode, force = false)
+            }
+            val autoArchiveMs = context.config.otpAutoArchiveMinutes * MINUTES_TO_MILLIS
+            context.classifiedDB.insertPendingOtp(
+                PendingOtpMessage(
+                    messageId = newMessageId,
+                    threadId = threadId,
+                    otpCode = otpCode,
+                    receivedAt = date,
+                    autoClassifyAt = date + autoArchiveMs
+                )
+            )
+        }
+
         if (context.shouldUnarchive()) {
             context.updateConversationArchivedStatus(threadId, false)
         }
 
+        val bitmap = context.getNotificationBitmap(photoUri)
         refreshMessages()
         refreshConversations()
         context.showReceivedMessageNotification(
@@ -150,7 +199,12 @@ class SmsReceiver : BroadcastReceiver() {
             senderName = senderName,
             body = body,
             threadId = threadId,
-            bitmap = bitmap
+            bitmap = bitmap,
+            otpCode = otpCode
         )
+    }
+
+    private companion object {
+        const val MINUTES_TO_MILLIS = 60_000L
     }
 }

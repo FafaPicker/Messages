@@ -151,4 +151,69 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(KEEP_CONVERSATIONS_ARCHIVED, false)
         set(keepConversationsArchived) = prefs.edit()
             .putBoolean(KEEP_CONVERSATIONS_ARCHIVED, keepConversationsArchived).apply()
+
+    var enableSpamFilter: Boolean
+        get() = prefs.getBoolean(ENABLE_SPAM_FILTER, true)
+        set(value) = prefs.edit().putBoolean(ENABLE_SPAM_FILTER, value).apply()
+
+    var enableOtpRecognition: Boolean
+        get() = prefs.getBoolean(ENABLE_OTP_RECOGNITION, true)
+        set(value) = prefs.edit().putBoolean(ENABLE_OTP_RECOGNITION, value).apply()
+
+    var autoCopyOtp: Boolean
+        get() = prefs.getBoolean(AUTO_COPY_OTP, true)
+        set(value) = prefs.edit().putBoolean(AUTO_COPY_OTP, value).apply()
+
+    var autoDeleteExpiredOtp: Boolean
+        get() = prefs.getBoolean(AUTO_DELETE_EXPIRED_OTP, true)
+        set(value) = prefs.edit().putBoolean(AUTO_DELETE_EXPIRED_OTP, value).apply()
+
+    var otpAutoArchiveMinutes: Int
+        get() = prefs.getInt(OTP_AUTO_ARCHIVE_MINUTES, DEFAULT_OTP_AUTO_ARCHIVE_MINUTES)
+        set(value) = prefs.edit().putInt(OTP_AUTO_ARCHIVE_MINUTES, value).apply()
+
+    var usedOtpExpireHours: Int
+        get() = prefs.getInt(USED_OTP_EXPIRE_HOURS, DEFAULT_USED_OTP_EXPIRE_HOURS)
+        set(value) = prefs.edit().putInt(USED_OTP_EXPIRE_HOURS, value).apply()
+
+    var initialHistoricalScanDone: Boolean
+        get() = prefs.getBoolean(INITIAL_HISTORICAL_SCAN_DONE, false)
+        set(value) = prefs.edit().putBoolean(INITIAL_HISTORICAL_SCAN_DONE, value).apply()
+
+    private val secretPrefs by lazy {
+        context.applicationContext.getSharedPreferences(RULE_SYNC_SECRETS_PREFS, Context.MODE_PRIVATE)
+    }
+
+    var ruleSyncServerUrl: String
+        get() = prefs.getString(RULE_SYNC_SERVER_URL, "").orEmpty()
+        set(value) = prefs.edit().putString(RULE_SYNC_SERVER_URL, value.trim()).apply()
+
+    var ruleSyncToken: String
+        get() {
+            secretPrefs.getString(RULE_SYNC_TOKEN, null)?.let { return it }
+            val legacy = prefs.getString(RULE_SYNC_TOKEN, "").orEmpty()
+            if (legacy.isNotEmpty()) {
+                secretPrefs.edit().putString(RULE_SYNC_TOKEN, legacy).apply()
+                prefs.edit().remove(RULE_SYNC_TOKEN).apply()
+            }
+            return legacy
+        }
+        set(value) {
+            secretPrefs.edit().putString(RULE_SYNC_TOKEN, value.trim()).apply()
+            if (prefs.contains(RULE_SYNC_TOKEN)) {
+                prefs.edit().remove(RULE_SYNC_TOKEN).apply()
+            }
+        }
+
+    var lastSyncedSmsDateMs: Long
+        get() = prefs.getLong(LAST_SYNCED_SMS_DATE_MS, 0L)
+        set(value) = prefs.edit().putLong(LAST_SYNCED_SMS_DATE_MS, value).apply()
+
+    var lastRuleSyncTimeMs: Long
+        get() = prefs.getLong(LAST_RULE_SYNC_TIME_MS, 0L)
+        set(value) = prefs.edit().putLong(LAST_RULE_SYNC_TIME_MS, value).apply()
+
+    var lastLifecycleSweepMs: Long
+        get() = prefs.getLong(LAST_LIFECYCLE_SWEEP_MS, 0L)
+        set(value) = prefs.edit().putLong(LAST_LIFECYCLE_SWEEP_MS, value).apply()
 }

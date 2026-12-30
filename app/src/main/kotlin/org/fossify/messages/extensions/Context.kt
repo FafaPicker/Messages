@@ -24,6 +24,7 @@ import androidx.core.net.toUri
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import com.bumptech.glide.request.RequestOptions
+import com.google.android.mms.pdu_alt.CharacterSets
 import com.google.android.mms.pdu_alt.PduHeaders
 import org.fossify.commons.extensions.areDigitsOnly
 import org.fossify.commons.extensions.getBlockedNumbers
@@ -61,6 +62,7 @@ import org.fossify.messages.helpers.NotificationHelper
 import org.fossify.messages.helpers.ShortcutHelper
 import org.fossify.messages.helpers.generateRandomId
 import org.fossify.messages.interfaces.AttachmentsDao
+import org.fossify.messages.interfaces.ClassifiedMessagesDao
 import org.fossify.messages.interfaces.ConversationsDao
 import org.fossify.messages.interfaces.DraftsDao
 import org.fossify.messages.interfaces.MessageAttachmentsDao
@@ -78,7 +80,15 @@ import org.fossify.messages.models.NamePhoto
 import org.fossify.messages.models.RecycleBinMessage
 import org.xmlpull.v1.XmlPullParserException
 import java.io.FileNotFoundException
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import kotlin.time.Duration.Companion.minutes
+
+private const val MAX_ISO_LATIN1_CODE = 0xFF
+private const val MIB_GBK = 113
+private const val MIB_GB18030 = 114
+private const val MIB_GB2312 = 2025
 
 val Context.config: Config
     get() = Config.newInstance(applicationContext)
@@ -100,6 +110,9 @@ val Context.messagesDB: MessagesDao
 val Context.draftsDB: DraftsDao
     get() = getMessagesDB().DraftsDao()
 
+val Context.classifiedDB: ClassifiedMessagesDao
+    get() = getMessagesDB().ClassifiedMessagesDao()
+
 val Context.notificationHelper
     get() = NotificationHelper(this)
 
@@ -116,6 +129,7 @@ fun Context.getMessages(
     dateFrom: Int = -1,
     includeScheduledMessages: Boolean = true,
     limit: Int = MESSAGES_LIMIT,
+    includeBlocked: Boolean = false,
 ): ArrayList<Message> {
     val uri = Sms.CONTENT_URI
     val projection = arrayOf(
@@ -140,9 +154,11 @@ fun Context.getMessages(
     var messages = ArrayList<Message>()
     queryCursor(uri, projection, selection, selectionArgs, sortOrder, showErrors = true) { cursor ->
         val senderNumber = cursor.getStringValue(Sms.ADDRESS) ?: return@queryCursor
-        val isNumberBlocked = blockStatus.getOrPut(senderNumber) { isNumberBlocked(senderNumber, blockedNumbers) }
-        if (isNumberBlocked) {
-            return@queryCursor
+        if (!includeBlocked) {
+            val isNumberBlocked = blockStatus.getOrPut(senderNumber) { isNumberBlocked(senderNumber, blockedNumbers) }
+            if (isNumberBlocked) {
+                return@queryCursor
+            }
         }
 
         val id = cursor.getLongValue(Sms._ID)
@@ -322,35 +338,41 @@ fun Context.getMMSSender(msgId: Long): String {
 
 fun Context.getUnreadCountsByThread(): Map<Long, Int> {
     val result = HashMap<Long, Int>(128)
+    val classifiedSmsIds = runCatching { classifiedDB.getAllClassifiedSmsIds().toHashSet() }.getOrDefault(emptySet())
+    val classifiedMmsIds = runCatching { classifiedDB.getAllClassifiedMmsIds().toHashSet() }.getOrDefault(emptySet())
 
-    fun bump(id: Long) {
-        result[id] = (result[id] ?: 0) + 1
+    fun bump(messageId: Long, threadId: Long, classifiedIds: Set<Long>) {
+        if (messageId !in classifiedIds) {
+            result[threadId] = (result[threadId] ?: 0) + 1
+        }
     }
 
     // Unread SMS
     queryCursor(
         uri = Sms.CONTENT_URI,
-        projection = arrayOf(Sms.THREAD_ID),
+        projection = arrayOf(Sms._ID, Sms.THREAD_ID),
         selection = "${Sms.READ}=0 AND ${Sms.TYPE}=${Sms.MESSAGE_TYPE_INBOX}",
         selectionArgs = null,
         showErrors = false
-    ) { bump(it.getLongValue(Sms.THREAD_ID)) }
+    ) { bump(it.getLongValue(Sms._ID), it.getLongValue(Sms.THREAD_ID), classifiedSmsIds) }
 
     // Unread MMS
     queryCursor(
         uri = Mms.CONTENT_URI,
-        projection = arrayOf(Mms.THREAD_ID),
+        projection = arrayOf(Mms._ID, Mms.THREAD_ID),
         selection = "${Mms.READ}=0 AND ${Mms.MESSAGE_BOX}=${Mms.MESSAGE_BOX_INBOX}",
         selectionArgs = null,
         showErrors = false
-    ) { bump(it.getLongValue(Mms.THREAD_ID)) }
+    ) { bump(it.getLongValue(Mms._ID), it.getLongValue(Mms.THREAD_ID), classifiedMmsIds) }
 
     return result
 }
 
+@Suppress("CyclomaticComplexMethod")
 fun Context.getConversations(
     threadId: Long? = null,
     privateContacts: ArrayList<SimpleContact> = ArrayList(),
+    includeBlocked: Boolean = false,
 ): ArrayList<Conversation> {
     val archiveAvailable = config.isArchiveAvailable
 
@@ -358,6 +380,7 @@ fun Context.getConversations(
     val projection = mutableListOf(
         Threads._ID,
         Threads.SNIPPET,
+        Threads.SNIPPET_CHARSET,
         Threads.DATE,
         Threads.READ,
         Threads.RECIPIENT_IDS,
@@ -389,7 +412,11 @@ fun Context.getConversations(
             sortOrder
         ) { cursor ->
             val id = cursor.getLongValue(Threads._ID)
-            var snippet = cursor.getStringValue(Threads.SNIPPET) ?: ""
+            val snippetCharset = cursor.getIntValueOr(Threads.SNIPPET_CHARSET, 0)
+            var snippet = decodeThreadSnippet(
+                rawSnippet = cursor.getStringValue(Threads.SNIPPET) ?: "",
+                charsetMibEnum = snippetCharset
+            )
             if (snippet.isEmpty()) {
                 snippet = getThreadSnippet(id)
             }
@@ -409,12 +436,13 @@ fun Context.getConversations(
             val recipientIds =
                 rawIds.split(" ").filter { it.areDigitsOnly() }.map { it.toInt() }.toMutableList()
             val phoneNumbers = getThreadPhoneNumbers(recipientIds)
-            if (phoneNumbers.isEmpty() || phoneNumbers.any {
+            if (phoneNumbers.isEmpty() || (!includeBlocked && phoneNumbers.any {
                     isNumberBlocked(
                         it,
                         blockedNumbers
                     )
-                }) {
+                })
+            ) {
                 return@queryCursorUnsafe
             }
 
@@ -459,6 +487,33 @@ fun Context.getConversations(
 
     conversations.sortByDescending { it.date }
     return conversations
+}
+
+internal fun decodeThreadSnippet(rawSnippet: String, charsetMibEnum: Int): String {
+    val skipCharset = charsetMibEnum <= 0 ||
+        charsetMibEnum == CharacterSets.ISO_8859_1 ||
+        charsetMibEnum == CharacterSets.US_ASCII
+    if (rawSnippet.isEmpty() || skipCharset || rawSnippet.any { it.code > MAX_ISO_LATIN1_CODE }) {
+        return rawSnippet
+    }
+    // TelephonyProvider stores raw encoded bytes as ISO-8859-1 chars in threads.snippet;
+    // reject malformed byte sequences so already-valid Latin-1 text is never turned into U+FFFD.
+    val mimeName = runCatching { CharacterSets.getMimeName(charsetMibEnum) }.getOrNull()
+        ?: when (charsetMibEnum) {
+            MIB_GBK -> "GBK"
+            MIB_GB18030 -> "GB18030"
+            MIB_GB2312 -> "GB2312"
+            else -> return rawSnippet
+        }
+    return runCatching {
+        val bytes = rawSnippet.toByteArray(Charsets.ISO_8859_1)
+        Charset.forName(mimeName)
+            .newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
+            .decode(ByteBuffer.wrap(bytes))
+            .toString()
+    }.getOrDefault(rawSnippet)
 }
 
 private fun Context.queryCursorUnsafe(
@@ -932,6 +987,7 @@ fun Context.restoreAllMessagesFromRecycleBinForConversation(threadId: Long) {
 
 fun Context.moveMessageToRecycleBin(id: Long) {
     try {
+        classifiedDB.deletePendingOtp(id)
         messagesDB.insertRecycleBinEntry(RecycleBinMessage(id, System.currentTimeMillis()))
     } catch (e: Exception) {
         showErrorToast(e)
@@ -979,7 +1035,7 @@ fun Context.deleteMessage(id: Long, isMMS: Boolean) {
     val selectionArgs = arrayOf(id.toString())
     try {
         contentResolver.delete(uri, selection, selectionArgs)
-        messagesDB.delete(id)
+        messagesDB.deleteByProviderType(id, isMMS)
     } catch (e: Exception) {
         showErrorToast(e)
     }
@@ -1067,6 +1123,7 @@ fun Context.showReceivedMessageNotification(
     body: String,
     threadId: Long,
     bitmap: Bitmap?,
+    otpCode: String? = null,
 ) {
     Handler(Looper.getMainLooper()).post {
         notificationHelper.showMessageNotification(
@@ -1076,7 +1133,8 @@ fun Context.showReceivedMessageNotification(
             body = body,
             threadId = threadId,
             bitmap = bitmap,
-            sender = senderName
+            sender = senderName,
+            otpCode = otpCode
         )
     }
 }
@@ -1192,8 +1250,12 @@ fun Context.updateLastConversationMessage(threadIds: Iterable<Long>) {
     try {
         contentResolver.delete(uri, selection, null)
         for (threadId in threadIds) {
-            val newConversation = getConversations(threadId)[0]
-            insertOrUpdateConversation(newConversation)
+            val newConversation = getConversations(threadId).firstOrNull()
+            if (newConversation != null) {
+                insertOrUpdateConversation(newConversation)
+            } else {
+                conversationsDB.deleteThreadId(threadId)
+            }
         }
     } catch (_: Exception) {
     }

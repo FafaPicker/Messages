@@ -7,6 +7,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.R
 import org.fossify.messages.activities.SimpleActivity
+import org.fossify.messages.extensions.classifyThreadIncomingAsSpam
 import org.fossify.messages.extensions.deleteConversation
 import org.fossify.messages.extensions.updateConversationArchivedStatus
 import org.fossify.messages.helpers.refreshConversations
@@ -27,6 +28,7 @@ class ArchivedConversationsAdapter(
         when (id) {
             R.id.cab_delete -> askConfirmDelete()
             R.id.cab_unarchive -> unarchiveConversation()
+            R.id.cab_mark_as_spam -> markAsSpam()
             R.id.cab_select_all -> selectAll()
         }
     }
@@ -57,6 +59,21 @@ class ArchivedConversationsAdapter(
         }
 
         removeConversationsFromList(conversationsToRemove)
+    }
+
+    private fun markAsSpam() {
+        val selectedConversations = getSelectedItems()
+        if (selectedConversations.isEmpty()) return
+
+        ensureBackgroundThread {
+            selectedConversations.forEach {
+                activity.classifyThreadIncomingAsSpam(it.threadId, "手动移入垃圾桶")
+            }
+            activity.runOnUiThread {
+                refreshConversations()
+                finishActMode()
+            }
+        }
     }
 
     private fun unarchiveConversation() {

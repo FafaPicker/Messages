@@ -72,6 +72,7 @@ import org.fossify.messages.extensions.isVideoMimeType
 import org.fossify.messages.extensions.launchViewIntent
 import org.fossify.messages.extensions.startContactDetailsIntent
 import org.fossify.messages.extensions.subscriptionManagerCompat
+import org.fossify.messages.filtering.MessageCategory
 import org.fossify.messages.helpers.EXTRA_VCARD_URI
 import org.fossify.messages.helpers.THREAD_DATE_TIME
 import org.fossify.messages.helpers.THREAD_RECEIVED_MESSAGE
@@ -97,6 +98,8 @@ class ThreadAdapter(
     recyclerView: MyRecyclerView,
     itemClick: (Any) -> Unit,
     val isRecycleBin: Boolean,
+    val classifiedCategory: MessageCategory? = null,
+    val onMarkAsSpam: ((messages: List<Message>) -> Unit)? = null,
     val deleteMessages: (messages: List<Message>, toRecycleBin: Boolean, fromRecycleBin: Boolean) -> Unit
 ) : MyRecyclerViewListAdapter<ThreadItem>(activity, recyclerView, ThreadItemDiffCallback(), itemClick) {
     private var fontSize = activity.getTextSize()
@@ -134,7 +137,14 @@ class ThreadAdapter(
             findItem(R.id.cab_forward_message).isVisible = isOneItemSelected
             findItem(R.id.cab_select_text).isVisible = isOneItemSelected && hasText
             findItem(R.id.cab_properties).isVisible = isOneItemSelected
-            findItem(R.id.cab_restore).isVisible = isRecycleBin
+            findItem(R.id.cab_restore).isVisible = isRecycleBin || classifiedCategory != null
+            findItem(R.id.cab_restore).title = if (classifiedCategory == MessageCategory.SPAM) {
+                activity.getString(R.string.mark_as_not_spam)
+            } else {
+                activity.getString(R.string.restore)
+            }
+            findItem(R.id.cab_mark_as_spam).isVisible =
+                !isRecycleBin && classifiedCategory == null && selectedMessages.any { it.isReceivedMessage() }
         }
     }
 
@@ -151,8 +161,20 @@ class ThreadAdapter(
             R.id.cab_select_text -> selectText()
             R.id.cab_delete -> askConfirmDelete()
             R.id.cab_restore -> askConfirmRestore()
+            R.id.cab_mark_as_spam -> markSelectedAsSpam()
             R.id.cab_select_all -> selectAll()
             R.id.cab_properties -> showMessageDetails()
+        }
+    }
+
+    private fun markSelectedAsSpam() {
+        val spamMessages = getSelectedItems()
+            .filterIsInstance<Message>()
+            .filter { it.isReceivedMessage() }
+        if (spamMessages.isNotEmpty()) {
+            ensureBackgroundThread {
+                onMarkAsSpam?.invoke(spamMessages)
+            }
         }
     }
 
@@ -284,18 +306,19 @@ class ThreadAdapter(
             return
         }
 
-        val baseString = if (activity.config.useRecycleBin && !isRecycleBin) {
+        val baseString = if (activity.config.useRecycleBin && !isRecycleBin && classifiedCategory == null) {
             org.fossify.commons.R.string.move_to_recycle_bin_confirmation
         } else {
             org.fossify.commons.R.string.deletion_confirmation
         }
         val question = String.format(resources.getString(baseString), items)
 
-        DeleteConfirmationDialog(activity, question, activity.config.useRecycleBin && !isRecycleBin) { skipRecycleBin ->
+        val allowRecycleBin = activity.config.useRecycleBin && !isRecycleBin && classifiedCategory == null
+        DeleteConfirmationDialog(activity, question, allowRecycleBin) { skipRecycleBin ->
             ensureBackgroundThread {
                 val messagesToRemove = getSelectedItems()
                 if (messagesToRemove.isNotEmpty()) {
-                    val toRecycleBin = !skipRecycleBin && activity.config.useRecycleBin && !isRecycleBin
+                    val toRecycleBin = !skipRecycleBin && allowRecycleBin
                     deleteMessages(messagesToRemove.filterIsInstance<Message>(), toRecycleBin, false)
                 }
             }

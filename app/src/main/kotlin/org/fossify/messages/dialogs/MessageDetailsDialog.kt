@@ -8,9 +8,12 @@ import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.getTimeFormat
 import org.fossify.commons.extensions.getTimeFormatWithSeconds
 import org.fossify.commons.extensions.setupDialogStuff
+import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.messages.R
+import org.fossify.messages.extensions.classifiedDB
 import org.fossify.messages.extensions.config
 import org.fossify.messages.extensions.subscriptionManagerCompat
+import org.fossify.messages.filtering.MessageCategory
 import org.fossify.messages.models.Message
 import org.joda.time.DateTime
 
@@ -19,17 +22,36 @@ class MessageDetailsDialog(val activity: BaseSimpleActivity, val message: Messag
         @SuppressLint("MissingPermission")
         val availableSIMs = activity.subscriptionManagerCompat().activeSubscriptionInfoList.orEmpty()
 
-        addProperty(message.getSenderOrReceiverLabel(), message.getSenderOrReceiverPhoneNumbers())
-        if (availableSIMs.count() > 1) {
-            addProperty(R.string.message_details_sim, message.getSIM(availableSIMs))
-        }
-        addProperty(message.getSentOrReceivedAtLabel(), message.getSentOrReceivedAt())
+        ensureBackgroundThread {
+            val classified = runCatching {
+                activity.classifiedDB.getClassifiedMessage(message.id, message.isMMS)
+            }.getOrNull()
+            activity.runOnUiThread {
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                addProperty(message.getSenderOrReceiverLabel(), message.getSenderOrReceiverPhoneNumbers())
+                if (availableSIMs.count() > 1) {
+                    addProperty(R.string.message_details_sim, message.getSIM(availableSIMs))
+                }
+                addProperty(message.getSentOrReceivedAtLabel(), message.getSentOrReceivedAt())
+                if (classified != null) {
+                    val categoryLabel = if (classified.category == MessageCategory.SPAM.value) {
+                        activity.getString(R.string.spam_bin)
+                    } else {
+                        activity.getString(R.string.used_otp_messages)
+                    }
+                    addProperty(R.string.message_details_classification, categoryLabel)
+                    if (classified.reason.isNotBlank()) {
+                        addProperty(R.string.message_details_reason, classified.reason)
+                    }
+                }
 
-        activity.getAlertDialogBuilder()
-            .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> }
-            .apply {
-                activity.setupDialogStuff(mDialogView.root, this, R.string.message_details)
+                activity.getAlertDialogBuilder()
+                    .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> }
+                    .apply {
+                        activity.setupDialogStuff(mDialogView.root, this, R.string.message_details)
+                    }
             }
+        }
     }
 
     private fun Message.getSenderOrReceiverLabel(): Int {

@@ -183,6 +183,43 @@
     <string name="faq_4_text">You need to enable \"Send group messages as MMS\" in the app settings. This will ensure that group messages are sent as proper MMS, allowing all participants to see each other\'s replies.</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
+    <!-- Spam filtering & OTP lifecycle -->
+    <string name="spam_bin">Spam Bin</string>
+    <string name="used_otp_messages">Used OTPs</string>
+    <string name="empty_spam_bin">Empty spam bin</string>
+    <string name="empty_used_otp">Empty used OTPs</string>
+    <string name="empty_spam_bin_confirmation">Permanently delete all messages in the Spam Bin? Normal messages in the same thread are kept.</string>
+    <string name="empty_used_otp_confirmation">Permanently delete all used OTP messages? Normal messages in the same thread are kept.</string>
+    <string name="no_spam_messages">No spam messages</string>
+    <string name="no_used_otp_messages">No used OTP messages</string>
+    <string name="mark_as_spam">Mark as spam</string>
+    <string name="mark_as_not_spam">Not spam (restore)</string>
+    <string name="copy_otp_code">Copy %s</string>
+    <string name="otp_copied_toast">Copied %s</string>
+    <string name="message_details_classification">Classification</string>
+    <string name="message_details_reason">Filter reason</string>
+    <string name="spam_and_otp_settings">Spam Filter &amp; OTP</string>
+    <string name="enable_spam_filter">Enable automatic spam filtering</string>
+    <string name="enable_otp_recognition">Enable OTP recognition &amp; auto-archiving</string>
+    <string name="auto_copy_otp">Auto-copy incoming OTP codes</string>
+    <string name="otp_auto_archive_delay">Auto-archive OTPs after</string>
+    <string name="otp_delay_minutes">%1$d minutes</string>
+    <string name="auto_delete_expired_otp">Auto-delete expired new used OTPs</string>
+    <string name="used_otp_retention">Used OTP retention before auto-delete</string>
+    <string name="otp_retention_hours">%1$d hours</string>
+    <string name="rescan_historical_sms">Rescan existing SMS</string>
+    <string name="rescan_historical_sms_confirmation">Scan existing incoming SMS into Spam Bin and Used OTPs? Historical SMS will NOT be auto-deleted.</string>
+    <string name="rescan_historical_sms_result">Scan done: %1$d spam, %2$d used OTP, %3$d active OTP</string>
+    <string name="rule_sync_config">LAN Rule Sync Server</string>
+    <string name="rule_sync_server_url_hint">Server URL (e.g. https://192.168.31.134:8445)</string>
+    <string name="rule_sync_token_hint">Bearer Token</string>
+    <string name="rule_sync_status">Rule v%1$d · %2$s</string>
+    <string name="rule_sync_never">Not synced yet</string>
+    <string name="sync_rules_now">Sync rules now</string>
+    <string name="rule_sync_updated">Updated to rule v%1$d (uploaded %2$d, newly blocked %3$d)</string>
+    <string name="rule_sync_up_to_date">Rules up to date v%1$d (uploaded %2$d)</string>
+    <string name="rule_sync_failed">Sync failed: %s</string>
+    <string name="rule_sync_https_required">Invalid URL: non-loopback sync servers must use https://</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

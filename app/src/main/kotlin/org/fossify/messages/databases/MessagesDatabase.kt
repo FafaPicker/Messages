@@ -10,16 +10,20 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.fossify.messages.helpers.Converters
 import org.fossify.messages.interfaces.AttachmentsDao
+import org.fossify.messages.interfaces.ClassifiedMessagesDao
 import org.fossify.messages.interfaces.ConversationsDao
 import org.fossify.messages.interfaces.DraftsDao
 import org.fossify.messages.interfaces.MessageAttachmentsDao
 import org.fossify.messages.interfaces.MessagesDao
 import org.fossify.messages.models.Attachment
+import org.fossify.messages.models.ClassifiedMessage
 import org.fossify.messages.models.Conversation
 import org.fossify.messages.models.Draft
 import org.fossify.messages.models.Message
 import org.fossify.messages.models.MessageAttachment
+import org.fossify.messages.models.PendingOtpMessage
 import org.fossify.messages.models.RecycleBinMessage
+import org.fossify.messages.models.UserSpamFeedback
 
 @Database(
     entities = [
@@ -28,9 +32,12 @@ import org.fossify.messages.models.RecycleBinMessage
         MessageAttachment::class,
         Message::class,
         RecycleBinMessage::class,
-        Draft::class
+        Draft::class,
+        ClassifiedMessage::class,
+        PendingOtpMessage::class,
+        UserSpamFeedback::class
     ],
-    version = 11
+    version = 13
 )
 @TypeConverters(Converters::class)
 abstract class MessagesDatabase : RoomDatabase() {
@@ -44,6 +51,8 @@ abstract class MessagesDatabase : RoomDatabase() {
     abstract fun MessagesDao(): MessagesDao
 
     abstract fun DraftsDao(): DraftsDao
+
+    abstract fun ClassifiedMessagesDao(): ClassifiedMessagesDao
 
     companion object {
         private var db: MessagesDatabase? = null
@@ -68,6 +77,8 @@ abstract class MessagesDatabase : RoomDatabase() {
                             .addMigrations(MIGRATION_8_9)
                             .addMigrations(MIGRATION_9_10)
                             .addMigrations(MIGRATION_10_11)
+                            .addMigrations(MIGRATION_11_12)
+                            .addMigrations(MIGRATION_12_13)
                             .build()
                     }
                 }
@@ -172,6 +183,100 @@ abstract class MessagesDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS `index_messages_thread_id_date` " +
                         "ON `messages` (`thread_id`, `date`)"
                 )
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.apply {
+                    execSQL(
+                        "CREATE TABLE IF NOT EXISTS `classified_messages` (" +
+                            "`id` INTEGER NOT NULL PRIMARY KEY, " +
+                            "`thread_id` INTEGER NOT NULL, " +
+                            "`category` TEXT NOT NULL, " +
+                            "`reason` TEXT NOT NULL, " +
+                            "`classified_at` INTEGER NOT NULL, " +
+                            "`expire_at` INTEGER, " +
+                            "`is_mms` INTEGER NOT NULL DEFAULT 0)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_classified_messages_thread_id` " +
+                            "ON `classified_messages` (`thread_id`)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_classified_messages_category` " +
+                            "ON `classified_messages` (`category`)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_classified_messages_expire_at` " +
+                            "ON `classified_messages` (`expire_at`)"
+                    )
+                    execSQL(
+                        "CREATE TABLE IF NOT EXISTS `pending_otp_messages` (" +
+                            "`message_id` INTEGER NOT NULL PRIMARY KEY, " +
+                            "`thread_id` INTEGER NOT NULL, " +
+                            "`otp_code` TEXT NOT NULL, " +
+                            "`received_at` INTEGER NOT NULL, " +
+                            "`auto_classify_at` INTEGER NOT NULL)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_pending_otp_messages_auto_classify_at` " +
+                            "ON `pending_otp_messages` (`auto_classify_at`)"
+                    )
+                    execSQL(
+                        "CREATE TABLE IF NOT EXISTS `user_spam_feedback` (" +
+                            "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                            "`message_id` INTEGER NOT NULL, " +
+                            "`address` TEXT NOT NULL, " +
+                            "`signature` TEXT NOT NULL, " +
+                            "`body` TEXT NOT NULL, " +
+                            "`user_label` TEXT NOT NULL, " +
+                            "`created_at` INTEGER NOT NULL, " +
+                            "`synced` INTEGER NOT NULL DEFAULT 0)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_user_spam_feedback_synced` " +
+                            "ON `user_spam_feedback` (`synced`)"
+                    )
+                }
+            }
+        }
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.apply {
+                    execSQL(
+                        "CREATE TABLE IF NOT EXISTS `classified_messages_new` (" +
+                            "`id` INTEGER NOT NULL, " +
+                            "`thread_id` INTEGER NOT NULL, " +
+                            "`category` TEXT NOT NULL, " +
+                            "`reason` TEXT NOT NULL, " +
+                            "`classified_at` INTEGER NOT NULL, " +
+                            "`expire_at` INTEGER, " +
+                            "`is_mms` INTEGER NOT NULL, " +
+                            "PRIMARY KEY(`id`, `is_mms`))"
+                    )
+                    execSQL(
+                        "INSERT OR REPLACE INTO `classified_messages_new` " +
+                            "(`id`, `thread_id`, `category`, `reason`, `classified_at`, `expire_at`, `is_mms`) " +
+                            "SELECT `id`, `thread_id`, `category`, `reason`, `classified_at`, `expire_at`, `is_mms` " +
+                            "FROM `classified_messages`"
+                    )
+                    execSQL("DROP TABLE `classified_messages`")
+                    execSQL("ALTER TABLE `classified_messages_new` RENAME TO `classified_messages`")
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_classified_messages_thread_id_category` " +
+                            "ON `classified_messages` (`thread_id`, `category`)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_classified_messages_category` " +
+                            "ON `classified_messages` (`category`)"
+                    )
+                    execSQL(
+                        "CREATE INDEX IF NOT EXISTS `index_classified_messages_expire_at` " +
+                            "ON `classified_messages` (`expire_at`)"
+                    )
+                }
             }
         }
     }

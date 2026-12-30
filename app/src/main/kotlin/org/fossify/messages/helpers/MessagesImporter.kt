@@ -12,6 +12,7 @@ import org.fossify.commons.helpers.isUpsideDownCakePlus
 import org.fossify.messages.activities.SimpleActivity
 import org.fossify.messages.dialogs.ImportMessagesDialog
 import org.fossify.messages.extensions.config
+import org.fossify.messages.filtering.HistoricalSmsScanner
 import org.fossify.messages.models.BackupType
 import org.fossify.messages.models.ImportResult
 import org.fossify.messages.models.MessagesBackup
@@ -99,7 +100,7 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 }
 
                 messageWriter.fixConversationDates()
-                refreshConversations()
+                scanImportedAndRefresh()
             } catch (e: Exception) {
                 activity.showErrorToast(e)
             }
@@ -153,7 +154,9 @@ class MessagesImporter(private val activity: SimpleActivity) {
                         messagesFailed++
                     }
                 }
-                refreshConversations()
+                ensureBackgroundThread {
+                    scanImportedAndRefresh()
+                }
             }
             when {
                 messagesFailed > 0 && messagesImported > 0 -> {
@@ -197,6 +200,13 @@ class MessagesImporter(private val activity: SimpleActivity) {
                 XmlPullParser.START_TAG -> depth++
             }
         }
+    }
+
+    private fun scanImportedAndRefresh() {
+        if (messagesImported > 0) {
+            HistoricalSmsScanner.scanAllHistoricalSync(activity)
+        }
+        refreshConversations()
     }
 
     private fun getInputStreamFromUri(uri: Uri): InputStream? {

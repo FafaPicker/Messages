@@ -14,6 +14,7 @@ import org.fossify.commons.views.MyRecyclerView
 import org.fossify.messages.R
 import org.fossify.messages.activities.SimpleActivity
 import org.fossify.messages.dialogs.RenameConversationDialog
+import org.fossify.messages.extensions.classifyThreadIncomingAsSpam
 import org.fossify.messages.extensions.config
 import org.fossify.messages.extensions.deleteConversation
 import org.fossify.messages.extensions.dialNumber
@@ -73,6 +74,7 @@ class ConversationsAdapter(
             R.id.cab_copy_number -> copyNumberToClipboard()
             R.id.cab_delete -> askConfirmDelete()
             R.id.cab_archive -> askConfirmArchive()
+            R.id.cab_mark_as_spam -> markAsSpam()
             R.id.cab_rename_conversation -> renameConversation(selectedItems.first())
             R.id.cab_conversation_details ->
                 activity.launchConversationDetails(selectedItems.first().threadId)
@@ -156,6 +158,18 @@ class ConversationsAdapter(
             ensureBackgroundThread {
                 archiveConversations()
             }
+        }
+    }
+
+    private fun markAsSpam() {
+        val selectedConversations = getSelectedItems()
+        if (selectedConversations.isEmpty()) return
+
+        ensureBackgroundThread {
+            selectedConversations.forEach {
+                activity.classifyThreadIncomingAsSpam(it.threadId, "手动移入垃圾桶")
+            }
+            refreshConversationsAndFinishActMode()
         }
     }
 

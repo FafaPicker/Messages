@@ -55,6 +55,7 @@ import org.fossify.messages.adapters.ConversationsAdapter
 import org.fossify.messages.adapters.SearchResultsAdapter
 import org.fossify.messages.databinding.ActivityMainBinding
 import org.fossify.messages.extensions.checkAndDeleteOldRecycleBinMessages
+import org.fossify.messages.extensions.classifiedDB
 import org.fossify.messages.extensions.clearAllMessagesIfNeeded
 import org.fossify.messages.extensions.clearExpiredScheduledMessages
 import org.fossify.messages.extensions.config
@@ -63,6 +64,12 @@ import org.fossify.messages.extensions.getConversations
 import org.fossify.messages.extensions.getMessages
 import org.fossify.messages.extensions.insertOrUpdateConversation
 import org.fossify.messages.extensions.messagesDB
+import org.fossify.messages.filtering.HistoricalSmsScanner
+import org.fossify.messages.filtering.OtpLifecycleManager
+import org.fossify.messages.filtering.RuleSyncScheduler
+import org.fossify.messages.helpers.CATEGORY_SPAM
+import org.fossify.messages.helpers.CATEGORY_USED_OTP
+import org.fossify.messages.helpers.CLASSIFIED_CATEGORY
 import org.fossify.messages.helpers.SEARCHED_MESSAGE_ID
 import org.fossify.messages.helpers.THREAD_ID
 import org.fossify.messages.helpers.THREAD_TITLE
@@ -97,6 +104,8 @@ class MainActivity : SimpleActivity() {
         setupEdgeToEdge(padBottomImeAndSystem = listOf(binding.conversationsList))
 
         checkAndDeleteOldRecycleBinMessages()
+        OtpLifecycleManager.scheduleAlarm(this)
+        RuleSyncScheduler.ensureScheduled(this)
         clearAllMessagesIfNeeded {
             loadMessages()
         }
@@ -133,6 +142,7 @@ class MainActivity : SimpleActivity() {
         binding.conversationsProgressBar.setIndicatorColor(properPrimaryColor)
         binding.conversationsProgressBar.trackColor = properPrimaryColor.adjustAlpha(LOWER_ALPHA)
         checkShortcut()
+        OtpLifecycleManager.sweepAsync(this)
     }
 
     override fun onPause() {
@@ -179,6 +189,8 @@ class MainActivity : SimpleActivity() {
             when (menuItem.itemId) {
                 R.id.show_recycle_bin -> launchRecycleBin()
                 R.id.show_archived -> launchArchivedConversations()
+                R.id.show_used_otp -> launchClassifiedConversations(CATEGORY_USED_OTP)
+                R.id.show_spam_bin -> launchClassifiedConversations(CATEGORY_SPAM)
                 R.id.settings -> launchSettings()
                 R.id.about -> launchAbout()
                 else -> return@setOnMenuItemClickListener false
@@ -284,6 +296,15 @@ class MainActivity : SimpleActivity() {
         binding.conversationsFab.setOnClickListener {
             launchNewConversation()
         }
+
+        if (!config.initialHistoricalScanDone) {
+            ensureBackgroundThread {
+                if (!config.initialHistoricalScanDone) {
+                    HistoricalSmsScanner.scanAllHistoricalSync(this)
+                    getCachedConversations()
+                }
+            }
+        }
     }
 
     private fun getCachedConversations() {
@@ -317,26 +338,34 @@ class MainActivity : SimpleActivity() {
         ensureBackgroundThread {
             val privateContacts = MyContactsContentProvider.getSimpleContacts(this, privateCursor)
             val conversations = getConversations(privateContacts = privateContacts)
+            // Diff against all Room rows (including hidden spam threads) to avoid O(N^2) scans and writes.
+            val storedConversations = try {
+                conversationsDB.getAll().toMutableList()
+            } catch (_: Exception) {
+                cachedConversations.toMutableList()
+            }
+            val storedByThreadId = storedConversations.associateByTo(HashMap()) { it.threadId }
+            val providerByThreadId = conversations.associateBy { it.threadId }
+            val providerByPhone = conversations.associateBy { it.phoneNumber }
 
             conversations.forEach { clonedConversation ->
-                val threadIds = cachedConversations.map { it.threadId }
-                if (!threadIds.contains(clonedConversation.threadId)) {
+                if (!storedByThreadId.containsKey(clonedConversation.threadId)) {
                     conversationsDB.insertOrUpdate(clonedConversation)
-                    cachedConversations.add(clonedConversation)
+                    storedConversations.add(clonedConversation)
+                    storedByThreadId[clonedConversation.threadId] = clonedConversation
                 }
             }
 
-            cachedConversations.forEach { cachedConversation ->
+            storedConversations.forEach { cachedConversation ->
                 val threadId = cachedConversation.threadId
 
                 val isTemporaryThread = cachedConversation.isScheduled
-                val isConversationDeleted = !conversations.map { it.threadId }.contains(threadId)
+                val isConversationDeleted = !providerByThreadId.containsKey(threadId)
                 if (isConversationDeleted && !isTemporaryThread) {
                     conversationsDB.deleteThreadId(threadId)
                 }
 
-                val newConversation =
-                    conversations.find { it.phoneNumber == cachedConversation.phoneNumber }
+                val newConversation = providerByPhone[cachedConversation.phoneNumber]
                 if (isTemporaryThread && newConversation != null) {
                     // delete the original temporary thread and move any scheduled messages
                     // to the new thread
@@ -351,16 +380,12 @@ class MainActivity : SimpleActivity() {
                 }
             }
 
-            cachedConversations.forEach { cachedConv ->
-                val conv = conversations.find {
-                    it.threadId == cachedConv.threadId && !Conversation.areContentsTheSame(
-                        old = cachedConv, new = it
-                    )
-                }
-                if (conv != null) {
+            storedConversations.forEach { cachedConv ->
+                val conv = providerByThreadId[cachedConv.threadId]
+                if (conv != null && !Conversation.areContentsTheSame(old = cachedConv, new = conv)) {
                     // FIXME: Scheduled message date is being reset here. Conversations with
                     //  scheduled messages will have their original date.
-                    insertOrUpdateConversation(conv)
+                    insertOrUpdateConversation(conv, cachedConv)
                 }
             }
 
@@ -619,6 +644,14 @@ class MainActivity : SimpleActivity() {
     private fun launchArchivedConversations() {
         hideKeyboard()
         startActivity(Intent(applicationContext, ArchivedConversationsActivity::class.java))
+    }
+
+    private fun launchClassifiedConversations(category: String) {
+        hideKeyboard()
+        Intent(applicationContext, ClassifiedConversationsActivity::class.java).apply {
+            putExtra(CLASSIFIED_CATEGORY, category)
+            startActivity(this)
+        }
     }
 
     private fun launchSettings() {

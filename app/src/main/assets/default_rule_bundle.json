@@ -1,0 +1,228 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-26T00:00:00+08:00",
+  "otpRules": {
+    "minimumScore": 75,
+    "ambiguityMargin": 12,
+    "cuePatterns": [
+      {
+        "pattern": "验证码|校验码|验证代码|校验代码|验证号码|校验号码|动态码|动态密码|动态口令|一次性密码|一次性口令|一次性验证码|一次性代码|短信码|短信密码|短信口令|手机验证码|手机校验码|手机动态码|登录码|登陆码|登录验证码|登陆验证码|安全码|安全代码|安全验证码|确认码|确认代码|确认验证码|认证码|认证代码|认证验证码|授权码|授权代码|操作码|操作代码|操作验证码|交易码|交易验证码|交易动态密码|支付码|支付验证码|支付动态密码|激活码|激活代码|识别码|識別碼|認證碼|驗證碼|校驗碼|临时密码|临时口令|随机密码",
+        "weight": 112,
+        "label": "zh_otp_cue"
+      },
+      {
+        "pattern": "\\b(?:verification|authentication|security|confirmation|authorization|login|sign[ -]?in|activation|access|transaction|payment)\\s+(?:code|number|password|passcode|pin|token)\\b",
+        "weight": 112,
+        "label": "en_otp_cue"
+      },
+      {
+        "pattern": "\\b(?:one[ -]?time|single[ -]?use|temporary|dynamic)\\s+(?:password|passcode|code|pin|token)\\b",
+        "weight": 116,
+        "label": "en_onetime_cue"
+      },
+      {
+        "pattern": "\\b(?:otp|totp|2fa|mfa|m?tan)(?:\\s+(?:code|password|passcode|pin|token))?\\b",
+        "weight": 116,
+        "label": "en_acronym_cue"
+      },
+      {
+        "pattern": "\\b(?:your\\s+)?(?:code|passcode|pin)\\s*(?:is|=|:)",
+        "weight": 96,
+        "label": "en_code_assign"
+      },
+      {
+        "pattern": "(?:本次|此次|临时|短信|您的|你的)(?:登录|登陆|交易|支付|操作)?(?:密码|口令|代码)\\s*(?:是|为|[:：=])",
+        "weight": 96,
+        "label": "zh_temp_code_assign"
+      },
+      {
+        "pattern": "(?:代码|密码|口令)\\s*(?:是|为|[:：=])",
+        "weight": 88,
+        "label": "zh_generic_assign"
+      }
+    ],
+    "securityPatterns": [
+      {
+        "pattern": "请勿.{0,12}(?:泄露|透露|告知|转发|分享)|勿向.{0,12}(?:提供|透露|告知)|不要.{0,12}(?:泄露|透露|分享|告知)|切勿.{0,12}(?:泄露|透露|分享|告知)|非本人操作|仅限本人|do\\s+not\\s+(?:share|disclose|forward|tell)|don't\\s+(?:share|disclose|forward|tell)|never\\s+(?:share|disclose)|keep\\s+(?:it\\s+)?secret",
+        "weight": 65,
+        "label": "security_warning"
+      }
+    ],
+    "authActionPatterns": [
+      {
+        "pattern": "登录|登陆|注册|验证|校验|认证|授权|身份|绑定|重置密码|修改密码|交易确认|支付确认|log[ -]?in|sign[ -]?in|register|verify|verification|authenticate|authentication|authorize|confirm|reset\\s+(?:your\\s+)?password",
+        "weight": 28,
+        "label": "auth_action"
+      }
+    ],
+    "expiryPatterns": [
+      {
+        "pattern": "(?:\\d{1,3}\\s*)?(?:秒|分钟|小时)内有效|有效期|即将失效|expires?|valid\\s+(?:for|until)|within\\s+\\d{1,3}\\s+(?:seconds?|minutes?|hours?)",
+        "weight": 18,
+        "label": "expiry_hint"
+      }
+    ],
+    "entryPatterns": [
+      {
+        "pattern": "(?:输入|填写|使用|键入|复制).{0,12}(?:完成|继续|验证|登录|认证)|(?:enter|input|type|use|paste)\\s+(?:this\\s+)?(?:code|password|passcode|pin|number)",
+        "weight": 15,
+        "label": "entry_hint"
+      }
+    ],
+    "negativePatterns": [
+      {
+        "pattern": "订单号|订单编号|运单号|物流单号|快递|物流|取件码|提货码|核销码|兑换码|优惠码|券码|order\\s*(?:number|no|id)?|tracking\\s*(?:number|no)?|shipment|delivery|pickup\\s+code|coupon|promo(?:tional)?\\s+code",
+        "weight": 105,
+        "label": "order_or_pickup"
+      },
+      {
+        "pattern": "金额|人民币|余额|消费|付款|收款|转账|到账|支出|收入|价格|合计|总计|amount|balance|price|total|paid|payment\\s+of|CNY|RMB|USD|EUR|GBP|[¥￥$€£]",
+        "weight": 80,
+        "label": "amount_or_balance"
+      },
+      {
+        "pattern": "尾号|卡号|账号|账户号|手机号|联系电话|电话号码|card\\s+ending|account\\s+ending|phone\\s*(?:number|no)?",
+        "weight": 80,
+        "label": "card_or_phone"
+      },
+      {
+        "pattern": "发票|账单号|流水号|交易单号|客户编号|会员编号|invoice|bill\\s*(?:number|no)?|reference\\s*(?:number|no)?|customer\\s+id",
+        "weight": 65,
+        "label": "invoice_or_ref"
+      },
+      {
+        "pattern": "(?:19|20)\\d{2}[年/-]|\\d{1,2}[月/-]\\d{1,2}[日]?|日期|时间|航班|车次|座位|date|time|flight|train|seat",
+        "weight": 45,
+        "label": "date_or_travel"
+      },
+      {
+        "pattern": "https?://|www\\.|IP地址|端口|版本号|邮政编码|zip\\s+code|version|port",
+        "weight": 60,
+        "label": "url_or_tech"
+      }
+    ],
+    "ignoredWords": [
+      "CODE",
+      "PASSCODE",
+      "PASSWORD",
+      "SECURITY",
+      "VERIFY",
+      "LOGIN",
+      "SIGNIN",
+      "SHARE",
+      "NEVER",
+      "ENTER",
+      "INPUT",
+      "VALID",
+      "EXPIRES",
+      "OTP",
+      "TOTP"
+    ]
+  },
+  "spamRules": {
+    "spamThreshold": 60,
+    "blockedSignatures": [
+      "【度小满】",
+      "【还呗】",
+      "【省呗】",
+      "【洋钱罐】",
+      "【分期乐】",
+      "【拍拍贷】",
+      "【360借条】",
+      "【奇富借条】",
+      "【马上消费金融】",
+      "【你我贷】"
+    ],
+    "trustedSignatures": [
+      "【铁路12306】",
+      "【12306】",
+      "【国家反诈中心】",
+      "【交管12123】",
+      "【中国铁路】",
+      "【国务院客户端】"
+    ],
+    "senderPatterns": [
+      {
+        "pattern": "^106[589]\\d{4,}$",
+        "weight": 15,
+        "label": "106商业通道号段"
+      },
+      {
+        "pattern": "^952\\d{3,}$",
+        "weight": 18,
+        "label": "952营销号段"
+      },
+      {
+        "pattern": "^\\+(?!86)\\d{7,}$",
+        "weight": 15,
+        "label": "境外号码前缀"
+      }
+    ],
+    "unsubscribePatterns": [
+      {
+        "pattern": "回\\s*复?\\s*[A-Za-z0-9退订拒收]{1,6}\\s*(?:退\\s*订|拒\\s*收|可\\s*退)",
+        "weight": 65,
+        "label": "退订指令"
+      },
+      {
+        "pattern": "(?:拒\\s*收|退\\s*订|不\\s*再\\s*接\\s*收|取\\s*消\\s*订\\s*阅).{0,10}(?:回\\s*复?|发\\s*送?)\\s*[A-Za-z0-9退订拒收]{1,6}",
+        "weight": 65,
+        "label": "退订指令"
+      },
+      {
+        "pattern": "(?:退\\s+订|拒\\s+收|回T|回R|回N|回TD|退订回[TDRN0-9]|拒收回[TDRN0-9])",
+        "weight": 55,
+        "label": "退订变体"
+      }
+    ],
+    "contentPatterns": [
+      {
+        "pattern": "(?:https?://)?(?:t\\.cn|c\\.tb\\.cn|m\\.tb\\.cn|u\\.jd\\.com|3\\.cn|dwz\\.cn|url\\.cn|suo\\.im|mrw\\.so|t\\.im|tb\\.cn|z\\.cn|s\\.click\\.taobao\\.com)/[A-Za-z0-9._\\-]{2,}",
+        "weight": 35,
+        "label": "营销短链"
+      },
+      {
+        "pattern": "(?:专属额度|授信额度|可借额度|信用贷|备用金|日息|年化利率|分期免息|借款成功|极速放款|额度已批|额度待领|提额|循环额度|免息券)",
+        "weight": 38,
+        "label": "贷款授信推销"
+      },
+      {
+        "pattern": "(?:全场\\d+折|限时秒杀|限时特惠|狂欢大促|年中大促|双11|双12|618大促|领券立减|满\\d+减\\d+|现金红包|免费领取|0元购|抽奖赢|免单机会|点击抢购|立即抢购|好物推荐|精选好礼)",
+        "weight": 28,
+        "label": "促销广告词"
+      },
+      {
+        "pattern": "(?:澳门|葡京|赌场|彩金|棋牌|捕鱼|稳赚不赔|加微信|加V|私聊领|加群领|免费试听|公开课|升职加薪|职称代评|代开发票|低价房源|新盘开盘|特价楼盘)",
+        "weight": 48,
+        "label": "灰产引流关键词"
+      },
+      {
+        "pattern": "(?:戳|点击|打开)\\s*(?:https?://|www\\.|[A-Za-z0-9-]+\\.[A-Za-z]{2,}/)",
+        "weight": 20,
+        "label": "诱导点击链接"
+      }
+    ],
+    "transactionalPatterns": [
+      {
+        "pattern": "(?:尾号\\d{4}.{0,18}(?:消费|支出|收入|转入|转出|到账|还款|扣款|存入|取出)|账户余额|可用余额|活期余额|当前余额)",
+        "weight": -65,
+        "label": "银行动账通知"
+      },
+      {
+        "pattern": "(?:取件码|提货码|驿站|丰巢|快递柜|快递已[到达放]|包裹已[到达放]|请凭.{0,10}取件|已签收)",
+        "weight": -60,
+        "label": "快递取件通知"
+      },
+      {
+        "pattern": "(?:检票口|乘车|车次[GDKZTCY]?\\d+|航班[A-Z0-9]{2}\\d+|登机口|候机|入住时间|预订成功|挂号成功|就诊时间|复诊提醒)",
+        "weight": -55,
+        "label": "票务预约通知"
+      },
+      {
+        "pattern": "(?:话费余额|流量已用|本期账单|应还金额|最低还款|缴费成功|电费余额|水费账单|燃气费)",
+        "weight": -50,
+        "label": "账单缴费通知"
+      }
+    ]
+  }
+}
